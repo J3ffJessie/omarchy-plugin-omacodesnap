@@ -96,6 +96,7 @@ matches("passwords in connection strings", [
   // A password equal to the user name is still a password.
   ["postgres://postgres:postgres@localhost/dev", "password in a URL:1"],
   [`"Server=db;User Id=app;Password=${FAKE};"`, "password in a connection string:1"],
+  [`"Server=db;User ID=app;Password=FAKE(x)!;"`, "password in a connection string:1"],
   [`dsn = "host=db user=app password=${FAKE}"`, "password in a connection string:1"],
   [`"AccountName=fake;AccountKey=${fake(40)}==;EndpointSuffix=core"`, "password in a connection string:1"],
   [`jdbc:mysql://db/app?user=app&password=${FAKE}`, "password in a connection string:1"],
