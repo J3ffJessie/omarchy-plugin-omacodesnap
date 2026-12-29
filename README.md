@@ -110,15 +110,17 @@ appears in about a second.
   preview with a fresh snap.
 
 If the code looks like it contains a password, a token or a private key,
-the preview says what kind and on which line, and **Copy**, **Markdown** and
-**Save** each ask for a second press. The check runs on your machine and never
-changes your code. It recognises private key blocks, common API token
-formats, JWTs, passwords in connection strings, and values assigned to names
-like `password` or `API_KEY`.
+the preview replaces it with dots, in the image and in the Markdown, and says
+what kind it was and on which line. **Copy**, **Markdown** and **Save** then
+each ask for a second press. **H** or **Show** brings the values back if the
+guess was wrong. The check runs on your machine. It recognises private key
+blocks, common API token formats, JWTs, passwords in connection strings, and
+values assigned to names like `password`, `API_KEY` or, in upper case,
+`STRIPE_KEY`.
 
 It is a reminder, not a guarantee: no warning doesn't mean there is nothing
-secret in the snap. It skips passwords containing spaces, and unquoted ones
-that are short or have no digits. It doesn't look at the filename in the
+secret in the snap, so look before you share. It skips passwords containing
+spaces, for example, and very short ones. It doesn't look at the filename in the
 header, and `bin/omacodesnap --fixture` doesn't run it.
 
 Selections are capped at 200 lines. Each snap reads the theme fresh, so

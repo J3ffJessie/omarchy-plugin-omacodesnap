@@ -7,6 +7,7 @@ import { join, resolve, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { detectEditor, filenameFromTitle, prepareSnap, MAX_LINES, EDITOR_CLASSES } from "../lib/snap.mjs";
 import { validateFixture } from "../lib/input.mjs";
+import { MASK } from "../lib/mask.mjs";
 import { readTheme } from "../lib/theme.mjs";
 import { discoverNvimAddress } from "../lib/nvim-rpc.mjs";
 
@@ -1265,19 +1266,25 @@ test("CLI: writes the Markdown unwrapped and the secret check's findings, and bo
       execFileSync(process.execPath, [SNAP_CLI, "--request", request, "--out", out, "--theme-dir", GRUVBOX_DIR, ...args]);
       return JSON.parse(readFileSync(out, "utf8"));
     };
-    const body = `${longLine}\nconst password = "${fakeSecret}";\n`;
-    const secrets = { ok: true, findings: [{ type: "password", line: 2 }], summary: "1 possible secret: password (line 2)" };
+    const body = `${longLine}\nconst password = "${MASK}";\n`;
+    const secrets = { ok: true, hidden: true, findings: [{ type: "password", line: 2 }], summary: "1 possible secret hidden: password (line 2)" };
 
     const first = run("--selection", selection, "--window", window);
     assert.ok(first.snap.lines.length > 2, "the image wraps the long line");
     assert.equal(first.markdown, `\`\`\`javascript\n${body}\`\`\`\n`);
     assert.deepEqual(first.secrets, secrets);
     assert.equal(first.snap.lineNumbers.at(-1), 2, "the reported line is the one in the gutter");
+    assert.ok(!JSON.stringify(first).includes(fakeSecret), "the value is nowhere in what the preview reads");
 
     const second = run("--language", "python");
     assert.equal(second.markdown, `\`\`\`python\n${body}\`\`\`\n`);
     assert.deepEqual(second.secrets, secrets);
     assert.equal(run("--language", "plain").markdown, `\`\`\`\n${body}\`\`\`\n`);
+
+    const shown = run("--language", "python", "--show-secrets");
+    assert.equal(shown.secrets.hidden, false);
+    assert.ok(shown.markdown.includes(fakeSecret));
+    assert.ok(shown.snap.lines.flat().some((span) => span.text.includes(fakeSecret)));
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

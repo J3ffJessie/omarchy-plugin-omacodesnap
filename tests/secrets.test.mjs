@@ -81,7 +81,7 @@ ignores("near-miss tokens", [
   `"integrity": "sha512-${fake(86)}=="`,
 ]);
 
-matches("JWTs", [[`const t = "${FAKE_JWT}";`, "JWT:1"], [`Bearer ${FAKE_JWT}`, "JWT:1"]]);
+matches("JWTs", [[`const t = "${FAKE_JWT}";`, "JWT:1"], [FAKE_JWT.split(".").slice(0, 2).join("."), "JWT:1"], [`Bearer ${FAKE_JWT}`, "JWT:1"]]);
 
 ignores("JWT-shaped text whose header is not one", [
   `${base64url({ name: "not a token" })}.${fake(20)}.${fake(20)}`,
@@ -137,6 +137,13 @@ matches("secret-looking assignments", [
   [`apiKey: "${fake(32)}",`, "secret value:1"],
   [`clientSecret: '${fake(32)}'`, "secret value:1"],
   [`API_TOKEN=${fake(20)}`, "secret value:1"],
+  [`STRIPE_KEY=${fake(32)}`, "secret value:1"],
+  [`SUPABASE_SERVICE_ROLE_KEY="sb_${fake(32)}"`, "secret value:1"],
+  [`const MAPS_KEY = "${fake(32)}";`, "secret value:1"],
+  [`DB_PASSWORD=p@ss#word`, "password:1"],
+  [`DB_PASSWORD=correcthorse`, "password:1"],
+  [`PGPASSWORD=hunter2222 psql -h db`, "password:1"],
+  [`FIRST_KEY=${fake(24)}\nSECOND_KEY=${fake(28)}`, ["secret value:1", "secret value:2"]],
   [`AWS_SECRET_ACCESS_KEY=${fake(20)}/${fake(19)}`, "secret value:1"],
 ]);
 
@@ -165,6 +172,12 @@ ignores("harmless assignments", [
   `password: "********"`,
   `if (password === "hunter22") {}`,
   `PWD=/home/someone1/project`,
+  `CACHE_KEY="user-profile-12345"`,
+  `STRIPE_PUBLIC_KEY=${fake(32)}`,
+  `SSH_KEY=/home/someone/.ssh/id_ed25519_0123456789`,
+  "API_TOKEN=$(pass show api-token-1)",
+  "DB_PASSWORD=$1",
+  `NODE_ENV=production`,
   `cacheKey = "user-profile-12345"`,
   `compass = "north-by-northwest"`,
 ]);
@@ -191,16 +204,24 @@ test("findSecrets: no text, plain text and Windows line endings", () => {
   assert.deepEqual(found("a\r\nDB_PASSWORD=hunter2222\r\nb"), ["password:2"]);
 });
 
-test("checkSecrets: the summary lists three findings and counts the rest", () => {
-  assert.deepEqual(checkSecrets("a = 1"), { ok: true, findings: [], summary: "" });
-  assert.equal(checkSecrets(`password = "hunter22"`).summary, "1 possible secret: password (line 1)");
-  const five = Array(5).fill(`password = "hunter22"`).join("\n");
-  assert.equal(checkSecrets(five).summary, "5 possible secrets: password (line 1), password (line 2), password (line 3), +2 more");
+test("checkSecrets: the summary lists three findings, counts the rest and says whether they are hidden", () => {
+  assert.deepEqual(checkSecrets("a = 1"), { ok: true, hidden: false, findings: [], summary: "", ranges: new Map() });
+  const one = `password = "hunter22"`;
+  assert.equal(checkSecrets(one).summary, "1 possible secret hidden: password (line 1)");
+  assert.equal(checkSecrets(one).hidden, true);
+  const shown = checkSecrets(one, { show: true });
+  assert.equal(shown.summary, "1 possible secret visible: password (line 1)");
+  assert.equal(shown.hidden, false);
+  assert.equal(shown.ranges.size, 0);
+  const five = Array(5).fill(one).join("\n");
+  assert.equal(checkSecrets(five).summary, "5 possible secrets hidden: password (line 1), password (line 2), password (line 3), +2 more");
 });
 
 test("checkSecrets: a scan that fails is reported as not run, without its error", () => {
-  const result = checkSecrets("a", () => {
-    throw new Error("hunter22");
+  const result = checkSecrets("a", {
+    scan: () => {
+      throw new Error("hunter22");
+    },
   });
   assert.equal(result.ok, false);
   assert.deepEqual(result.findings, []);
@@ -212,13 +233,14 @@ test("findSecrets: a megabyte on one line stays fast, whatever it repeats", () =
   const units = [
     "a", "a ", "-", "\\", "\"", "\\\"", "eyJ", "eyJ.", "eyJaaaaa.", "://a:", "://a:a", "a://", "-----BEGIN ", marker("BEGIN", "PRIVATE KEY"),
     "password", "password ", "password=", "password=aaaa ", "a=b;password=aaaa1;", "password:\"", "password = \"a\\", "a:a:", "a : a ", "token=\"aaaaaaaaaaa1\" ",
-    "Bearer ", "sk-", "SG.", "gh" + "p_", " ", "$", "A_", "aB", KEY_LINE, "x=",
+    "Bearer ", "sk-", "SG.", "gh" + "p_", " ", "$", "A_", "A=", "A_KEY=", "A_KEY=aaaaaaaaaaaaaaa1 ", "aB", KEY_LINE, "x=",
   ];
   for (const unit of units) {
     const line = unit.repeat(Math.ceil(1_000_000 / unit.length));
-    const start = performance.now();
+    // CPU time: other tests running alongside must not count against it.
+    const start = process.cpuUsage();
     findSecrets(line);
-    const elapsed = performance.now() - start;
+    const elapsed = process.cpuUsage(start).user / 1000;
     assert.ok(elapsed < 1000, `${JSON.stringify(unit)} repeated took ${Math.round(elapsed)} ms`);
   }
 });

@@ -130,6 +130,10 @@ FloatingWindow {
     readonly property var secretCheck: input && input.secrets ? input.secrets : null
     readonly property bool needsConfirm: input !== null && (secretCheck === null || secretCheck.ok !== true || secretCheck.findings.length > 0)
     readonly property string secretSummary: secretCheck ? secretCheck.summary : "The check for secrets did not run on this snap"
+    // Whether flagged values are replaced in this snap. Round-trips through
+    // `input` like the wrap state, so a language or wrap change keeps it.
+    readonly property bool secretsHidden: secretCheck !== null && secretCheck.hidden === true
+    readonly property bool secretsShown: needsConfirm && secretCheck !== null && secretCheck.ok === true && !secretsHidden
     property var confirmState: Confirm.IDLE
     onInputChanged: confirmState = Confirm.IDLE
     readonly property int stripHeight: needsConfirm ? secretStripHeight : 0
@@ -344,7 +348,7 @@ FloatingWindow {
     // Refused while an image is being grabbed: the reload could replace the
     // snap under the grab with one nobody has confirmed (Neovim's selection
     // is read afresh each time).
-    function reHighlight(lang, wrapOn, width, saveWrap) {
+    function reHighlight(lang, wrapOn, width, saveWrap, showSecrets = previewWindow.secretsShown) {
         if (previewWindow.languageBusy || previewWindow.grabbing) return;
         previewWindow.languageBusy = true;
         const command = [
@@ -356,6 +360,7 @@ FloatingWindow {
             "--out", previewWindow.inputPath,
         ];
         if (saveWrap) command.push("--save-wrap");
+        if (showSecrets) command.push("--show-secrets");
         languageProcess.command = command;
         languageProcess.running = true;
     }
@@ -369,6 +374,13 @@ FloatingWindow {
     function toggleWrap() {
         const lang = previewWindow.currentLanguage === null ? "plain" : previewWindow.currentLanguage;
         previewWindow.reHighlight(lang, !previewWindow.wrapEnabled, previewWindow.wrapWidth, true);
+    }
+
+    // Hidden is the default; a wrong guess has to be reversible.
+    function toggleSecrets() {
+        if (!previewWindow.secretsHidden && !previewWindow.secretsShown) return;
+        const lang = previewWindow.currentLanguage === null ? "plain" : previewWindow.currentLanguage;
+        previewWindow.reHighlight(lang, previewWindow.wrapEnabled, previewWindow.wrapWidth, false, previewWindow.secretsHidden);
     }
 
     function setWrapWidth(width) {
@@ -544,6 +556,9 @@ FloatingWindow {
                 } else if (event.key === Qt.Key_M) {
                     if (!event.isAutoRepeat) previewWindow.requestAction("markdown");
                     event.accepted = true;
+                } else if (event.key === Qt.Key_H) {
+                    if (!event.isAutoRepeat) previewWindow.toggleSecrets();
+                    event.accepted = true;
                 } else if (event.key === Qt.Key_Escape) {
                     previewWindow.closeOverlay();
                     event.accepted = true;
@@ -599,12 +614,41 @@ FloatingWindow {
                 visible: previewWindow.needsConfirm
                 color: previewWindow.colors ? previewWindow.colors.lighter_background : Qt.rgba(0, 0, 0, 1)
 
+                Rectangle {
+                    id: secretsButton
+                    anchors.right: parent.right
+                    anchors.rightMargin: previewWindow.barPaddingX
+                    anchors.verticalCenter: parent.verticalCenter
+                    visible: previewWindow.secretsHidden || previewWindow.secretsShown
+                    height: previewWindow.barHeight - 2 * previewWindow.buttonSpacing
+                    width: secretsLabel.implicitWidth + 2 * previewWindow.buttonPaddingX
+                    radius: previewWindow.buttonRadius
+                    color: secretsMouse.containsMouse
+                        ? (previewWindow.colors ? previewWindow.colors.selection : Qt.rgba(0, 0, 0, 1))
+                        : (previewWindow.colors ? previewWindow.colors.lighter_background : Qt.rgba(0, 0, 0, 1))
+                    Text {
+                        id: secretsLabel
+                        anchors.centerIn: parent
+                        text: previewWindow.secretsShown ? "Hide H" : "Show H"
+                        textFormat: Text.PlainText
+                        color: previewWindow.colors ? previewWindow.colors.foreground : Qt.rgba(0, 0, 0, 1)
+                        font.family: "monospace"
+                        font.pixelSize: previewWindow.labelPixelSize
+                    }
+                    MouseArea {
+                        id: secretsMouse
+                        anchors.fill: parent
+                        hoverEnabled: true
+                        onClicked: previewWindow.toggleSecrets()
+                    }
+                }
+
                 Column {
                     anchors.left: parent.left
-                    anchors.right: parent.right
+                    anchors.right: secretsButton.left
                     anchors.verticalCenter: parent.verticalCenter
                     anchors.leftMargin: previewWindow.barPaddingX + previewWindow.buttonPaddingX
-                    anchors.rightMargin: previewWindow.barPaddingX + previewWindow.buttonPaddingX
+                    anchors.rightMargin: previewWindow.buttonSpacing
                     spacing: 2
 
                     Text {
@@ -614,6 +658,7 @@ FloatingWindow {
                         color: previewWindow.colors ? previewWindow.colors.yellow : Qt.rgba(0, 0, 0, 1)
                         font.family: "monospace"
                         font.pixelSize: previewWindow.labelPixelSize
+                        font.bold: true
                         wrapMode: Text.WordWrap
                         maximumLineCount: 2
                         elide: Text.ElideRight
@@ -625,7 +670,7 @@ FloatingWindow {
                             copy: "Press Enter or Copy again to copy it anyway",
                             save: "Press S or Save again to save it anyway",
                             markdown: "Press M or Markdown again to copy it anyway",
-                        })[previewWindow.confirmState.armed] ?? "Copy, Markdown and Save will ask for a second press"
+                        })[previewWindow.confirmState.armed] ?? "Check for anything missed. Copy, Markdown and Save need a second press"
                         textFormat: Text.PlainText
                         color: previewWindow.colors ? previewWindow.colors.foreground : Qt.rgba(0, 0, 0, 1)
                         font.family: "monospace"
