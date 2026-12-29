@@ -84,7 +84,6 @@ ignores("near-miss tokens", [
 matches("JWTs", [[`const t = "${FAKE_JWT}";`, "JWT:1"], [FAKE_JWT.split(".").slice(0, 2).join("."), "JWT:1"], [`Bearer ${FAKE_JWT}`, "JWT:1"]]);
 
 ignores("JWT-shaped text whose header is not one", [
-  `${base64url({ name: "not a token" })}.${fake(20)}.${fake(20)}`,
   `eyJhbGciOi.${fake(20)}.${fake(20)}`,
 ]);
 
@@ -138,11 +137,35 @@ matches("secret-looking assignments", [
   [`clientSecret: '${fake(32)}'`, "secret value:1"],
   [`API_TOKEN=${fake(20)}`, "secret value:1"],
   [`STRIPE_KEY=${fake(32)}`, "secret value:1"],
-  [`SUPABASE_SERVICE_ROLE_KEY="sb_${fake(32)}"`, "secret value:1"],
+  [`SERVICE_ROLE_KEY="sb_${fake(32)}"`, "secret value:1"],
   [`const MAPS_KEY = "${fake(32)}";`, "secret value:1"],
   [`DB_PASSWORD=p@ss#word`, "password:1"],
   [`DB_PASSWORD=correcthorse`, "password:1"],
   [`PGPASSWORD=hunter2222 psql -h db`, "password:1"],
+  ...["API_KEY_PROD", "STRIPE_KEY_LIVE", "STRIPE_PUBLIC_KEY", "OPENAI", "KEY", "SERVICE_ROLE", "stripe_key", "stripeKey", "my-key"].flatMap((name) => [
+    [`${name}=${fake(32)}`, "secret value:1"],
+    [`${name}: "${fake(32)}"`, "secret value:1"],
+  ]),
+  [`STRIPE_KEY=FakeOnlyLettersInThisOne`, "secret value:1"],
+  [`SERVICE=${"fa0ce1de".repeat(4)}`, "secret value:1"],
+  ["FaKe0fAkE1".repeat(4), "possible key:1"],
+  [`${base64url({ name: "not a JWT" })}.${fake(20)}.${fake(20)}`, "possible key:1"],
+  // A whole .env file: every key is found, nothing else is.
+  [
+    [
+      "# Local settings",
+      "APP_HOST=localhost:3000",
+      "PUBLIC_SERVICE_URL=http://127.0.0.1:8080",
+      `PUBLIC_ANON_KEY=${FAKE_JWT}`,
+      "# Same as PUSH_PUBLIC_KEY on the server",
+      `PUSH_PUBLIC_KEY=B${fake(86)}`,
+      `ANALYTICS_KEY=abc_${"FakeKeyWithNoDigitsInIt".repeat(2)}`,
+      "ANALYTICS_HOST=https://stats.example.org",
+      "UNSET_PUBLIC_KEY=",
+    ].join("\n"),
+    ["JWT:4", "secret value:6", "secret value:7"],
+  ],
+  [`curl -H 'x-thing: ${"FaKe0fAkE1".repeat(3)}'`, "possible key:1"],
   [`FIRST_KEY=${fake(24)}\nSECOND_KEY=${fake(28)}`, ["secret value:1", "secret value:2"]],
   [`AWS_SECRET_ACCESS_KEY=${fake(20)}/${fake(19)}`, "secret value:1"],
 ]);
@@ -173,7 +196,10 @@ ignores("harmless assignments", [
   `if (password === "hunter22") {}`,
   `PWD=/home/someone1/project`,
   `CACHE_KEY="user-profile-12345"`,
-  `STRIPE_PUBLIC_KEY=${fake(32)}`,
+  `GIT_COMMIT=${"fa0ce1de".repeat(5)}`,
+  `INSTANCE_ID=fa0ce1de-0000-4000-8000-fa0ce1de0000`,
+  `"integrity": "sha512-${"FaKe0fAkE1".repeat(8)}=="`,
+  `import { convertUtf8ToBase64StringWithPadding } from "x";`,
   `SSH_KEY=/home/someone/.ssh/id_ed25519_0123456789`,
   "API_TOKEN=$(pass show api-token-1)",
   "DB_PASSWORD=$1",
@@ -233,7 +259,7 @@ test("findSecrets: a megabyte on one line stays fast, whatever it repeats", () =
   const units = [
     "a", "a ", "-", "\\", "\"", "\\\"", "eyJ", "eyJ.", "eyJaaaaa.", "://a:", "://a:a", "a://", "-----BEGIN ", marker("BEGIN", "PRIVATE KEY"),
     "password", "password ", "password=", "password=aaaa ", "a=b;password=aaaa1;", "password:\"", "password = \"a\\", "a:a:", "a : a ", "token=\"aaaaaaaaaaa1\" ",
-    "Bearer ", "sk-", "SG.", "gh" + "p_", " ", "$", "A_", "A=", "A_KEY=", "A_KEY=aaaaaaaaaaaaaaa1 ", "aB", KEY_LINE, "x=",
+    "Bearer ", "sk-", "SG.", "gh" + "p_", " ", "$", "A_", "A=", "A_KEY=", "A_KEY=aaaaaaaaaaaaaaa1 ", "aA1bB2cC3dD4eE5fF6gG7hH8 ", "aB", KEY_LINE, "x=",
   ];
   for (const unit of units) {
     const line = unit.repeat(Math.ceil(1_000_000 / unit.length));

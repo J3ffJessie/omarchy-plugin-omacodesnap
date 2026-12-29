@@ -115,8 +115,8 @@ what kind it was and on which line. **Copy**, **Markdown** and **Save** then
 each ask for a second press. **H** or **Show** brings the values back if the
 guess was wrong. The check runs on your machine. It recognises private key
 blocks, common API token formats, JWTs, passwords in connection strings, and
-values assigned to names like `password`, `API_KEY` or, in upper case,
-`STRIPE_KEY`.
+values assigned to names like `password` or `API_KEY`. Long values that look
+randomly generated are treated as keys whatever they are called.
 
 It is a reminder, not a guarantee: no warning doesn't mean there is nothing
 secret in the snap, so look before you share. It skips passwords containing
