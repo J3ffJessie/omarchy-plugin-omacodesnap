@@ -1232,3 +1232,53 @@ test("live CLI: a Neovim visual selection snaps even with an empty Wayland selec
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+// --- Markdown copy and the secret check ------------------------------------
+
+test("prepareSnap: text is the dedented, truncated code with its tabs; a provider's is its spans joined", async () => {
+  const options = { windowClass: "dev.zed.Zed", title: "a.js — a.js", theme: GRUVBOX, highlightFn: ({ text }) => canned(text), fontFn: () => ({ family: "monospace", size: 14 }), scanProvidersFn: () => [] };
+  const indented = await prepareSnap({ ...options, text: "\t\tif (x) {\n\t\t\ty();\n\t\t}" });
+  assert.equal(indented.text, "if (x) {\n\ty();\n}");
+
+  const long = await prepareSnap({ ...options, text: Array.from({ length: MAX_LINES + 5 }, (_, i) => `line ${i}`).join("\n") });
+  assert.equal(long.text.split("\n").length, MAX_LINES);
+
+  const provided = await prepareSnap({
+    ...options,
+    scanProvidersFn: () => [{ windowClass: "dev.zed.Zed", command: "x", pluginDir: "/fake" }],
+    runProviderFn: async () => ({ filename: "g", language: null, editor: "other", font: { family: "monospace", size: 14 }, lines: [[{ text: "a" }, { text: "b" }], [{ text: "c" }]] }),
+  });
+  assert.equal(provided.text, "ab\nc");
+});
+
+test("CLI: writes the Markdown unwrapped and the secret check's findings, and both follow a re-highlight", () => {
+  const dir = scratchDir("omacodesnap-snap-cli-markdown-");
+  try {
+    const fakeSecret = "FAKEhunter22";
+    const longLine = `const sentence = "${"word ".repeat(30)}";`;
+    const selection = join(dir, "selection.txt");
+    writeFileSync(selection, `\t${longLine}\n\tconst password = "${fakeSecret}";`);
+    const window = writeWindow(dir, { class: "dev.zed.Zed", title: "sample.js — sample.js" });
+    const request = join(dir, "request.json");
+    const out = join(dir, "input.json");
+    const run = (...args) => {
+      execFileSync(process.execPath, [SNAP_CLI, "--request", request, "--out", out, "--theme-dir", GRUVBOX_DIR, ...args]);
+      return JSON.parse(readFileSync(out, "utf8"));
+    };
+    const body = `${longLine}\nconst password = "${fakeSecret}";\n`;
+    const secrets = { ok: true, findings: [{ type: "password", line: 2 }], summary: "1 possible secret: password (line 2)" };
+
+    const first = run("--selection", selection, "--window", window);
+    assert.ok(first.snap.lines.length > 2, "the image wraps the long line");
+    assert.equal(first.markdown, `\`\`\`javascript\n${body}\`\`\`\n`);
+    assert.deepEqual(first.secrets, secrets);
+    assert.equal(first.snap.lineNumbers.at(-1), 2, "the reported line is the one in the gutter");
+
+    const second = run("--language", "python");
+    assert.equal(second.markdown, `\`\`\`python\n${body}\`\`\`\n`);
+    assert.deepEqual(second.secrets, secrets);
+    assert.equal(run("--language", "plain").markdown, `\`\`\`\n${body}\`\`\`\n`);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
